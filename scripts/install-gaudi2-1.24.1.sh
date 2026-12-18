@@ -33,7 +33,7 @@ GAUDI_REV="482"
 PT_VER="2.11.0"
 PT_BUILD="009b5f6"
 TORCH_FORK="torch-${PT_VER}a0+git${PT_BUILD}-cp312-cp312-linux_x86_64.whl"
-PT_TGZ_URL="https://vault.habana.ai/artifactory/gaudi-pt-modules/${GAUDI_VER}/${GAUDI_REV}/pytorch/ubuntu2404/pytorch_modules-v${PT_VER}_${GAUDI_VER}_${GAUDI_REV}.tgz"
+PT_TGZ_URL="https://repositories.intel.com/gaudisw/gaudi-pt-modules/${GAUDI_VER}/${GAUDI_REV}/pytorch/ubuntu2404/pytorch_modules-v${PT_VER}_${GAUDI_VER}_${GAUDI_REV}.tgz"
 PKGS="habanalabs-dkms habanalabs-firmware habanalabs-firmware-odm habanalabs-firmware-tools habanalabs-graph habanalabs-qual habanalabs-thunk"
 WORKDIR="/opt/gaudi-install"
 LOG="${WORKDIR}/install-$(date +%Y%m%d-%H%M%S).log"
@@ -170,7 +170,7 @@ fi
 
 # --- 编译工具 ---
 MISS=""
-for t in gcc make dkms dpkg-deb curl; do
+for t in gcc make dkms dpkg-deb curl gpg; do
     command -v "$t" >/dev/null 2>&1 || MISS="$MISS $t"
 done
 [ -n "$MISS" ] && die "缺少工具:$MISS  (安装:sudo apt install -y$MISS)"
@@ -278,20 +278,28 @@ hdr "阶段 2/10 · 安装 Gaudi ${GAUDI_VER} 软件栈"
 if [ "$VERIFY_ONLY" = 1 ]; then
     info "--verify-only:跳过安装"
 else
-    # --- apt 源 ---
+    # --- apt 源与签名密钥 ---
     LIST=/etc/apt/sources.list.d/habanalabs_synapseai.list
-    if [ ! -f "$LIST" ]; then
-        info "添加 Habana apt 源..."
-        echo "deb https://vault.habana.ai/artifactory/debian noble main" | $SUDO tee "$LIST" >/dev/null
-    fi
+    KEYTMP=$(mktemp -d) || die "无法创建密钥临时目录"
+    curl -fSL --retry 3 --connect-timeout 15 --max-time 120 \
+        https://repositories.intel.com/gaudisw/gaudi-general/keyPairs/primary/public -o "$KEYTMP/key.asc" \
+        || die "下载官方仓库签名密钥失败"
+    gpg --batch --yes --dearmor -o "$KEYTMP/key.gpg" "$KEYTMP/key.asc" \
+        || die "无效的仓库签名密钥"
+    $SUDO install -d -m 755 /etc/apt/keyrings
+    $SUDO install -m 644 "$KEYTMP/key.gpg" /etc/apt/keyrings/habanalabs.gpg \
+        || die "安装仓库密钥失败"
+    rm -rf "$KEYTMP"
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/habanalabs.gpg] https://repositories.intel.com/gaudisw/debian noble main" \
+        | $SUDO tee "$LIST" >/dev/null || die "写入软件源失败"
     ok "apt 源已就绪: $($SUDO cat $LIST | grep -v '^#' | head -1)"
 
     # --- 代理提示 ---
     if [ -n "${http_proxy:-}${https_proxy:-}" ]; then
         info "检测到代理: ${https_proxy:-$http_proxy}"
     fi
-    info "提示: vault.habana.ai 会 302 跳转到 AWS S3。"
-    info "      如果下载超时,请把 apt 代理配成【全局】(见文档 §3.1)"
+    info "提示: 官方软件源位于 repositories.intel.com/gaudisw (CloudFront/S3，目录页不可直接访问)。"
+    info "      如果下载超时,请确认 apt 全局代理已正确配置(见文档 §3.1)"
 
     # --- 卸载旧版本 ---
     INSTALLED=$(dpkg -l 2>/dev/null | awk '/^ii +habanalabs/{print $2}' | tr '\n' ' ')
@@ -310,9 +318,9 @@ else
     info "安装:$SPEC"
     if ! $SUDO apt-get install -y --allow-downgrades $SPEC 2>&1 | tail -15 | sed 's/^/       /'; then
         die "安装失败。常见原因:
-       1. apt 代理未覆盖 S3 跳转 → 配【全局】代理
-       2. vault.habana.ai 不可达
-       可尝试:https://vault.habana.ai/artifactory/debian 的 .deb 手动下载"
+       1. apt 代理未生效或网络超时
+       2. repositories.intel.com/gaudisw 不可达
+       可尝试用 apt-get install --print-uris 获取精确 .deb URL 手动下载(目录页直接访问会返回 403)"
     fi
 
     NEWVER=$(dpkg -l 2>/dev/null | awk '/^ii +habanalabs-dkms/{print $3}' | head -1)

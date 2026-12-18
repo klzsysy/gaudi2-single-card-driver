@@ -20,6 +20,10 @@
 #
 #  适用：Ubuntu 24.04 / kernel 6.8 / habanalabs 1.18.0
 #        非 Intel 认证平台上的单张 Gaudi2 HL-225
+#
+#  注意（历史归档）：原上游域名 vault.habana.ai 已下线，Intel 迁移至
+#  repositories.intel.com/gaudisw 后仅保留 1.24.0+ 版本，1.18.0 在线下载源
+#  已不再可用。新装机请改用 scripts/install-gaudi2.sh，本脚本仅保留作历史/离线参考。
 # =============================================================================
 
 set -o pipefail

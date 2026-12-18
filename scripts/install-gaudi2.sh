@@ -113,7 +113,7 @@ if [ -r /etc/os-release ]; then
     esac
 fi
 [ "${ID:-}" = ubuntu ] && [ -n "${DIST:-}" ] || die "无法识别受支持的 Ubuntu 系统"
-PT_TGZ_URL="https://vault.habana.ai/artifactory/gaudi-pt-modules/${GAUDI_VER}/${GAUDI_REV}/pytorch/${PT_OS}/pytorch_modules-v${PT_VER}_${GAUDI_VER}_${GAUDI_REV}.tgz"
+PT_TGZ_URL="https://repositories.intel.com/gaudisw/gaudi-pt-modules/${GAUDI_VER}/${GAUDI_REV}/pytorch/${PT_OS}/pytorch_modules-v${PT_VER}_${GAUDI_VER}_${GAUDI_REV}.tgz"
 ok "发行版 $DIST; Gaudi ${GAUDI_VER}-${GAUDI_REV}"
 
 # --- root ---
@@ -342,7 +342,7 @@ else
     LIST=/etc/apt/sources.list.d/habanalabs_synapseai.list
     KEYTMP=$(mktemp -d) || die "无法创建密钥临时目录"
     curl -fSL --retry 3 --connect-timeout 15 --max-time 120 \
-        https://vault.habana.ai/artifactory/api/gpg/key/public -o "$KEYTMP/key.asc" \
+        https://repositories.intel.com/gaudisw/gaudi-general/keyPairs/primary/public -o "$KEYTMP/key.asc" \
         || die "下载官方仓库签名密钥失败"
     gpg --batch --yes --dearmor -o "$KEYTMP/key.gpg" "$KEYTMP/key.asc" \
         || die "无效的仓库签名密钥"
@@ -350,7 +350,7 @@ else
     $SUDO install -m 644 "$KEYTMP/key.gpg" /etc/apt/keyrings/habanalabs.gpg \
         || die "安装仓库密钥失败"
     rm -rf "$KEYTMP"
-    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/habanalabs.gpg] https://vault.habana.ai/artifactory/debian $DIST main" \
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/habanalabs.gpg] https://repositories.intel.com/gaudisw/debian $DIST main" \
         | $SUDO tee "$LIST" >/dev/null || die "写入软件源失败"
     ok "apt 源已就绪: $($SUDO cat $LIST | grep -v '^#' | head -1)"
 
@@ -358,8 +358,8 @@ else
     if [ -n "${http_proxy:-}${https_proxy:-}" ]; then
         info "检测到代理环境变量"
     fi
-    info "提示: vault.habana.ai 会 302 跳转到 AWS S3。"
-    info "      如果下载超时,请把 apt 代理配成【全局】(见文档 §3.1)"
+    info "提示: 官方软件源位于 repositories.intel.com/gaudisw (CloudFront/S3，目录页不可直接访问)。"
+    info "      如果下载超时,请确认 apt 全局代理已正确配置(见文档 §3.1)"
 
     # 先确认所有目标包可用并完成下载,再卸载旧版本。
     info "apt-get update ..."
@@ -389,9 +389,9 @@ else
     if ! $SUDO env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
         apt-get install --reinstall -y --allow-downgrades $SPEC; then
         die "安装失败。常见原因:
-       1. apt 代理未覆盖 S3 跳转 → 配【全局】代理
-       2. vault.habana.ai 不可达
-       可尝试:https://vault.habana.ai/artifactory/debian 的 .deb 手动下载"
+       1. apt 代理未生效或网络超时
+       2. repositories.intel.com/gaudisw 不可达
+       可尝试用 apt-get install --print-uris 获取精确 .deb URL 手动下载(目录页直接访问会返回 403)"
     fi
 
     NEWVER=$(dpkg -l 2>/dev/null | awk '/^ii +habanalabs-dkms/{print $3}' | head -1)
