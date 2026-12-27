@@ -110,7 +110,7 @@ modules for every target kernel; it does not substitute for a real reboot test.
 Run on the target Ubuntu host after reviewing the requirements:
 
 ```bash
-git clone https://github.com/JChen-318/gaudi2-single-card-driver.git
+git clone https://github.com/klzsysy/gaudi2-single-card-driver.git
 cd gaudi2-single-card-driver
 
 sudo ./scripts/install-gaudi2.sh
@@ -312,7 +312,7 @@ The README is in English. The detailed installation and investigation records be
 
 ## Share compatibility results
 
-Report other adapters, motherboards, or driver versions through [Issues](https://github.com/JChen-318/gaudi2-single-card-driver/issues). Include the CPU/board/slot/adapter, Ubuntu/kernel/Gaudi versions, relevant `lspci -vv`, `hl-smi`, and `dmesg` output, plus the applied patches and boot parameters. Results for 1.22/1.23 and vendor feedback on the page-table issue are welcome.
+Report other adapters, motherboards, or driver versions through [Issues](https://github.com/klzsysy/gaudi2-single-card-driver/issues). Include the CPU/board/slot/adapter, Ubuntu/kernel/Gaudi versions, relevant `lspci -vv`, `hl-smi`, and `dmesg` output, plus the applied patches and boot parameters. Results for 1.22/1.23 and vendor feedback on the page-table issue are welcome.
 
 ## Project status
 
