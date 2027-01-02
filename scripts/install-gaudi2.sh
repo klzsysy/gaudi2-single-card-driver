@@ -11,7 +11,8 @@
 #    ② 驱动补丁:忽略 bad SerDes type 0xFFFF
 #    ③ 驱动补丁:固件 link_mask=0 时不清零 ports_mask(否则无 RDMA)
 #    ④ 内核参数 iommu=pt  ★ 核心:修复 1.24.1 的 host-resident 页表 bug
-#    ⑤ 模块参数 nic_ports_ext_mask=0
+#    ⑤ 模块参数 nic_ports_ext_mask=0 + habanalabs_cn skip_phy_init=1
+#       (保留 24 口内部掩码满足 SCAL/HCL, 跳过片上 RoCE PHY 初始化以降空载功耗)
 #
 #  历史验证:Ubuntu 24.04 + Gaudi 1.24.1 的 matmul / relu / fwd+bwd
 #  当前版本以安装后的验证结果为准; --skip-pytorch 不做计算验证
@@ -525,6 +526,7 @@ if [ "$VERIFY_ONLY" = 0 ] && [ "$GAUDI_PKGS_MATCH" = 1 ] \
     ACTIVE_SRC=$(cat /sys/module/habanalabs/srcversion 2>/dev/null || true)
     ACTIVE_STATE=$(cat /sys/class/accel/accel0/device/status 2>/dev/null || true)
     ACTIVE_PARAM=$(cat /sys/module/habanalabs/parameters/nic_ports_ext_mask 2>/dev/null || true)
+    ACTIVE_SKIP_PHY=$(cat /sys/module/habanalabs_cn/parameters/skip_phy_init 2>/dev/null || true)
     CURRENT_RDMA=$(ls /sys/class/infiniband/ 2>/dev/null | head -1)
     CURRENT_AUX=$(ls /sys/bus/auxiliary/devices/ 2>/dev/null | grep -c habana || true)
     CURRENT_MARKERS=0
@@ -537,6 +539,7 @@ if [ "$VERIFY_ONLY" = 0 ] && [ "$GAUDI_PKGS_MATCH" = 1 ] \
         && [ "$ACTIVE_SRC" = "$CURRENT_KO_SRC" ] \
         && [ "$ACTIVE_STATE" = Operational ] \
         && [ "$ACTIVE_PARAM" = 0 ] \
+        && [ "$ACTIVE_SKIP_PHY" = Y ] \
         && [ -n "$CURRENT_RDMA" ] \
         && [ "$CURRENT_AUX" -ge 3 ] \
         && [ "$CURRENT_MARKERS" -ge 2 ] \
@@ -558,9 +561,14 @@ hdr "阶段 5/10 · 模块参数与开机自动加载"
 if [ "$VERIFY_ONLY" = 0 ]; then
     # --- 模块参数 ---
     OPT=/etc/modprobe.d/habanalabs-options.conf
-    echo "options habanalabs nic_ports_ext_mask=0" | $SUDO tee "$OPT" >/dev/null
-    ok "模块参数: $(cat $OPT)"
+    printf '%s\n' \
+        "options habanalabs nic_ports_ext_mask=0" \
+        "options habanalabs_cn skip_phy_init=1" \
+        | $SUDO tee "$OPT" >/dev/null
+    ok "模块参数: $OPT"
+    sed 's/^/       /' "$OPT"
     info "  nic_ports_ext_mask=0 → 所有端口算 scale-up,让 SCAL 建起集群"
+    info "  habanalabs_cn skip_phy_init=1 → 跳过片上 RoCE PHY 初始化(降低空载功耗; 禁用原生片上 RoCE 互联)"
     warn "  不要加 card_type=0!(会把所有端口标成外部,抹掉 scale-up)"
 
     # --- 移除任何黑名单 ---
@@ -604,6 +612,9 @@ if [ "$VERIFY_ONLY" = 0 ]; then
             info "加载 $m ..."
             $SUDO modprobe "$m" || die "加载 $m 失败; 请检查 dmesg"
         done
+        if [ "${ACTIVE_SKIP_PHY:-}" = N ]; then
+            warn "此前驱动已唤醒过片上 NIC PHY(PHY_IDDQ); 建议冷重启一次以获得完整空载节能效果"
+        fi
     fi
 fi
 
@@ -761,6 +772,8 @@ done
 echo
 echo "--- 3. 驱动模块 ---"
 lsmod | grep -E '^habanalabs' | awk '{printf "  %-22s %s\n",$1,$3}' || echo "  ⚠ 未加载"
+echo "  nic_ports_ext_mask = $(cat /sys/module/habanalabs/parameters/nic_ports_ext_mask 2>/dev/null || echo N/A)"
+echo "  skip_phy_init      = $(cat /sys/module/habanalabs_cn/parameters/skip_phy_init 2>/dev/null || echo N/A)"
 
 echo
 echo "--- 4. 设备节点 ---"
@@ -799,6 +812,11 @@ ok "设备状态: $STATE"
 LIVE_SRC=$(cat /sys/module/habanalabs/srcversion 2>/dev/null)
 [ -n "$LIVE_SRC" ] && [ "$LIVE_SRC" = "$(modinfo -F srcversion habanalabs)" ] \
     || die "运行中的驱动与磁盘模块不一致"
+[ "$(cat /sys/module/habanalabs/parameters/nic_ports_ext_mask 2>/dev/null)" = 0 ] \
+    || die "模块参数 nic_ports_ext_mask 不是 0"
+[ "$(cat /sys/module/habanalabs_cn/parameters/skip_phy_init 2>/dev/null)" = Y ] \
+    || die "模块参数 habanalabs_cn.skip_phy_init 未生效 (期望 Y)"
+ok "模块参数: nic_ports_ext_mask=0, habanalabs_cn.skip_phy_init=Y"
 [ -n "$RDMA" ] && [ "$AUX" -ge 3 ] || die "RDMA/aux 设备不完整"
 for p in $PKGS; do
     PV=$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)
